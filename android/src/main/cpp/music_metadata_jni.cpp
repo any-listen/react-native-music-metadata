@@ -1,11 +1,13 @@
 #include <jni.h>
 
 #include <exception>
+#include <stdexcept>
 #include <string>
 
 #include "jni_helpers.h"
 #include "metadata_reader.h"
 #include "metadata_writer.h"
+#include "remote_io_stream.h"
 
 namespace {
 
@@ -31,6 +33,39 @@ Java_com_musicmetadata_MusicMetadataModule_nativeReadMetadata(
     return result.empty() ? nullptr : musicmetadata::newJavaString(env, result);
   }
   catch(...) {
+    return nullptr;
+  }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_musicmetadata_MusicMetadataModule_nativeReadMetadataFromSource(
+  JNIEnv *env, jobject, jobject source, jstring name, jstring extension,
+  jboolean full, jboolean skipCovers)
+{
+  try {
+    musicmetadata::RemoteJniIOStream stream(env, source, musicmetadata::toUtf8(env, name));
+    if(!stream.isOpen()) {
+      throw std::runtime_error(
+        stream.hasError()
+          ? stream.errorMessage()
+          : std::string("Unable to open the remote metadata stream."));
+    }
+    auto result = musicmetadata::readMetadataJson(
+      &stream,
+      musicmetadata::toUtf8(env, extension),
+      full != 0,
+      skipCovers != 0);
+    if(stream.hasError()) {
+      throw std::runtime_error(stream.errorMessage());
+    }
+    return result.empty() ? nullptr : musicmetadata::newJavaString(env, result);
+  }
+  catch(const std::exception &error) {
+    throwIllegalState(env, error.what());
+    return nullptr;
+  }
+  catch(...) {
+    throwIllegalState(env, "Unknown native remote metadata read error.");
     return nullptr;
   }
 }

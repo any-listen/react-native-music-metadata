@@ -13,7 +13,7 @@ internal class AudioFileAccess(private val context: ReactApplicationContext) {
 
   fun withInputFile(path: String, block: (File) -> String?): String? {
     require(!path.startsWith("http://", true) && !path.startsWith("https://", true)) {
-      "Network URLs are not supported. Provide a local path, document URI, or base64 buffer."
+      "Network URLs are not supported here. Use readMetadataUrl or readMetadataFullUrl for http(s) URLs."
     }
     if (path.startsWith("content://", true)) {
       val uri = Uri.parse(path)
@@ -103,7 +103,7 @@ internal class AudioFileAccess(private val context: ReactApplicationContext) {
     }
   }
 
-  private fun <T> withStagedAudioFile(
+  internal fun <T> withStagedAudioFile(
     prefix: String,
     extensionHint: String?,
     populate: (File) -> Unit,

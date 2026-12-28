@@ -4,6 +4,8 @@ export {
   readMetadataBuffer,
   readMetadataFull,
   readMetadataFullBuffer,
+  readMetadataFullUrl,
+  readMetadataUrl,
   readPic,
   writeMetadata,
 } from './api';
@@ -14,4 +16,5 @@ export type {
   MusicMetadataWrite,
   Picture,
   ReadMetadataOptions,
+  RemoteReadOptions,
 } from './types';

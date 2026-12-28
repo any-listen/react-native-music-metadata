@@ -5,7 +5,11 @@ import type {
   MusicMetadataWrite,
   Picture,
   ReadMetadataOptions,
+  RemoteReadOptions,
 } from './types';
+
+const DEFAULT_REMOTE_TIMEOUT_MS = 15_000;
+const DEFAULT_REMOTE_MAX_FETCH_BYTES = 64 * 1024 * 1024;
 
 export async function readMetadata(
   filePath: string,
@@ -63,6 +67,32 @@ export async function readMetadataFullBuffer(
   );
 }
 
+export async function readMetadataUrl(
+  url: string,
+  options?: RemoteReadOptions
+): Promise<MusicMetadataCommon | null> {
+  return parseResult<MusicMetadataCommon>(
+    await MusicMetadata.readMetadataUrl(
+      url,
+      false,
+      serializeRemoteOptions(options)
+    )
+  );
+}
+
+export async function readMetadataFullUrl(
+  url: string,
+  options?: RemoteReadOptions
+): Promise<MusicMetadataFull | null> {
+  return parseResult<MusicMetadataFull>(
+    await MusicMetadata.readMetadataUrl(
+      url,
+      true,
+      serializeRemoteOptions(options)
+    )
+  );
+}
+
 export async function readPic(
   filePath: string,
   isReadFile = true
@@ -89,4 +119,15 @@ export function writeMetadata(
 
 function parseResult<T>(json: string | null): T | null {
   return json === null ? null : (JSON.parse(json) as T);
+}
+
+function serializeRemoteOptions(options?: RemoteReadOptions): string {
+  return JSON.stringify({
+    skipCovers: options?.skipCovers ?? false,
+    mimeType: options?.mimeType,
+    headers: options?.headers,
+    timeoutMs: options?.timeoutMs ?? DEFAULT_REMOTE_TIMEOUT_MS,
+    maxFetchBytes: options?.maxFetchBytes ?? DEFAULT_REMOTE_MAX_FETCH_BYTES,
+    fallbackToFullDownload: options?.fallbackToFullDownload ?? false,
+  });
 }

@@ -4,7 +4,10 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
+import java.io.Closeable
+import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadFactory
@@ -16,6 +19,7 @@ class MusicMetadataModule(reactContext: ReactApplicationContext) :
   NativeMusicMetadataSpec(reactContext) {
 
   private val fileAccess = AudioFileAccess(reactContext)
+  private val activeRemoteResources = ConcurrentHashMap.newKeySet<Closeable>()
 
   private val readExecutor = ThreadPoolExecutor(
     READ_THREAD_COUNT,
@@ -58,6 +62,110 @@ class MusicMetadataModule(reactContext: ReactApplicationContext) :
       fileAccess.withBufferFile(base64Buffer, mimeType) {
         nativeReadMetadata(it.absolutePath, full, skipCovers)
       }
+    }
+  }
+
+  override fun readMetadataUrl(
+    url: String,
+    full: Boolean,
+    optionsJson: String,
+    promise: Promise,
+  ) {
+    executeRead(promise) {
+      val options = RemoteReadOptions.parse(optionsJson)
+      readMetadataFromUrl(url, options, full)
+    }
+  }
+
+  private fun readMetadataFromUrl(
+    url: String,
+    options: RemoteReadOptions,
+    full: Boolean,
+  ): String? {
+    val opened = RemoteMetadata.open(url, options)
+    try {
+      return when (opened) {
+        is RemoteOpenResult.Range -> {
+          activeRemoteResources.add(opened.source)
+          try {
+            val result = try {
+              nativeReadMetadataFromSource(
+                opened.source,
+                opened.streamName,
+                opened.extension,
+                full,
+                options.skipCovers,
+              )
+            } catch (error: Exception) {
+              if (options.fallbackToFullDownload && opened.source.rangeUnsupported()) {
+                opened.source.close()
+                return readMetadataFromFullDownload(url, options, full)
+              }
+              throw error
+            }
+            opened.source.lastError()?.let { errorMessage ->
+              if (options.fallbackToFullDownload && opened.source.rangeUnsupported()) {
+                opened.source.close()
+                return readMetadataFromFullDownload(url, options, full)
+              }
+              throw IOException(errorMessage)
+            }
+            result
+          } finally {
+            activeRemoteResources.remove(opened.source)
+          }
+        }
+        is RemoteOpenResult.Fallback -> parseStagedRemoteFile(opened, options, full)
+      }
+    } finally {
+      opened.close()
+    }
+  }
+
+  private fun readMetadataFromFullDownload(
+    url: String,
+    options: RemoteReadOptions,
+    full: Boolean,
+  ): String? {
+    val opened = RemoteMetadata.openFullDownload(url, options)
+    try {
+      return when (opened) {
+        is RemoteOpenResult.Fallback -> parseStagedRemoteFile(opened, options, full)
+        is RemoteOpenResult.Range ->
+          throw IOException("Remote server returned a range response without a range request.")
+      }
+    } finally {
+      opened.close()
+    }
+  }
+
+  private fun parseStagedRemoteFile(
+    opened: RemoteOpenResult.Fallback,
+    options: RemoteReadOptions,
+    full: Boolean,
+  ): String? {
+    activeRemoteResources.add(opened)
+    try {
+      return fileAccess.withStagedAudioFile(
+        prefix = "download",
+        extensionHint = opened.extensionHint,
+        populate = { file ->
+          try {
+            opened.input.use { input ->
+              file.outputStream().use { sink ->
+                copyWithLimit(input, sink, MAX_FILE_BYTES, AUDIO_FILE_TOO_LARGE)
+              }
+            }
+          } finally {
+            opened.close()
+          }
+        },
+        allowUnknownFormat = true,
+      ) { file ->
+        nativeReadMetadata(file.absolutePath, full, options.skipCovers)
+      }
+    } finally {
+      activeRemoteResources.remove(opened)
     }
   }
 
@@ -123,6 +231,14 @@ class MusicMetadataModule(reactContext: ReactApplicationContext) :
 
   override fun invalidate() {
     super.invalidate()
+    activeRemoteResources.forEach { resource ->
+      try {
+        resource.close()
+      } catch(_: Exception) {
+        // Ignore cleanup failures while the module is being invalidated.
+      }
+    }
+    activeRemoteResources.clear()
     readExecutor.shutdownNow().forEach { (it as? PromiseTask)?.cancel("Metadata reader is stopped.") }
     writeExecutor.shutdownNow().forEach { (it as? PromiseTask)?.cancel("Metadata writer is stopped.") }
   }
@@ -209,6 +325,13 @@ class MusicMetadataModule(reactContext: ReactApplicationContext) :
   }
 
   private external fun nativeReadMetadata(path: String, full: Boolean, skipCovers: Boolean): String?
+  private external fun nativeReadMetadataFromSource(
+    source: Any,
+    name: String,
+    extension: String,
+    full: Boolean,
+    skipCovers: Boolean,
+  ): String?
   private external fun nativeReadPic(path: String): String?
   private external fun nativeReadLyric(path: String): String?
   private external fun nativeWriteMetadata(

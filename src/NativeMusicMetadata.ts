@@ -31,6 +31,11 @@ export interface Spec extends TurboModule {
     mimeType: string | null,
     skipCovers: boolean
   ): Promise<string | null>;
+  readMetadataUrl(
+    url: string,
+    full: boolean,
+    optionsJson: string
+  ): Promise<string | null>;
   readPic(filePath: string, isReadFile: boolean): Promise<string | null>;
   readLyric(filePath: string, isReadFile: boolean): Promise<string>;
   writeMetadata(

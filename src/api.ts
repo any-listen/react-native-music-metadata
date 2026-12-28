@@ -4,6 +4,7 @@ import type {
   MusicMetadataWrite,
   Picture,
   ReadMetadataOptions,
+  RemoteReadOptions,
 } from './types';
 
 export function readMetadata(
@@ -34,6 +35,20 @@ export function readMetadataFullBuffer(
   _options?: ReadMetadataOptions
 ): Promise<MusicMetadataFull | null> {
   return unsupported<MusicMetadataFull | null>('readMetadataFullBuffer');
+}
+
+export function readMetadataUrl(
+  _url: string,
+  _options?: RemoteReadOptions
+): Promise<MusicMetadataCommon | null> {
+  return unsupported<MusicMetadataCommon | null>('readMetadataUrl');
+}
+
+export function readMetadataFullUrl(
+  _url: string,
+  _options?: RemoteReadOptions
+): Promise<MusicMetadataFull | null> {
+  return unsupported<MusicMetadataFull | null>('readMetadataFullUrl');
 }
 
 export function readPic(

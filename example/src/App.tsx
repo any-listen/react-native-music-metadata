@@ -12,9 +12,11 @@ import {
   readLyric,
   readMetadataFull,
   readMetadataFullBuffer,
+  readMetadataFullUrl,
   readPic,
   writeMetadata,
 } from '../../src';
+import type { MusicMetadataFull } from '../../src';
 
 const samples = [
   {
@@ -24,6 +26,17 @@ const samples = [
   {
     label: 'Read FLAC sample',
     path: '/data/user/0/musicmetadata.example/cache/taglib-samples/sample.flac',
+  },
+];
+
+const remoteSamples = [
+  {
+    label: 'Remote MP3 sample',
+    url: 'https://music.toside.cn/public/medias/9e4462abd95fce56ec04d3f762cc9992b62333843b7732f765174f76e52c86fc.mp3',
+  },
+  {
+    label: 'Remote FLAC sample',
+    url: 'https://music.toside.cn/public/medias/b8bcfb1bd4e24fecedc657c9fc9682e8c284ca32fd2225fbfb47df335bf6de55.flac',
   },
 ];
 
@@ -42,6 +55,32 @@ function previewText(value: string) {
   const characters = Array.from(value);
   if (characters.length <= 50) return value;
   return `${characters.slice(0, 50).join('')}…（剩余 ${characters.length - 50} 个字符）`;
+}
+
+function formatMetadata(metadata: MusicMetadataFull | null): string {
+  if (!metadata) return 'No metadata found.';
+  const rawLyrics = metadata.rawTags.LYRICS;
+  const rawTags = Array.isArray(rawLyrics)
+    ? {
+        ...metadata.rawTags,
+        LYRICS: rawLyrics.map((value) =>
+          typeof value === 'string' ? previewText(value) : value
+        ),
+      }
+    : metadata.rawTags;
+  return JSON.stringify(
+    {
+      ...metadata,
+      lyrics: metadata.lyrics?.map(previewText),
+      rawTags,
+      picture: metadata.picture?.map(({ data, ...picture }) => ({
+        ...picture,
+        data: `[base64 ${data.length} chars]`,
+      })),
+    },
+    null,
+    2
+  );
 }
 
 export default function App() {
@@ -73,32 +112,7 @@ export default function App() {
           );
           metadata = await readMetadataFullBuffer(base64Segment, mimeType);
         }
-        if (!metadata) {
-          output = 'No metadata found.';
-        } else {
-          const rawLyrics = metadata.rawTags.LYRICS;
-          const rawTags = Array.isArray(rawLyrics)
-            ? {
-                ...metadata.rawTags,
-                LYRICS: rawLyrics.map((value) =>
-                  typeof value === 'string' ? previewText(value) : value
-                ),
-              }
-            : metadata.rawTags;
-          output = JSON.stringify(
-            {
-              ...metadata,
-              lyrics: metadata.lyrics?.map(previewText),
-              rawTags,
-              picture: metadata.picture?.map(({ data, ...picture }) => ({
-                ...picture,
-                data: `[base64 ${data.length} chars]`,
-              })),
-            },
-            null,
-            2
-          );
-        }
+        output = formatMetadata(metadata);
       } else if (test === 'picture') {
         const picture = await readPic(path, false);
         output = picture
@@ -154,9 +168,53 @@ export default function App() {
     }
   }
 
+  async function runRemoteTest(url: string) {
+    const resultKey = `remote:${url}`;
+    setLoading(resultKey);
+    try {
+      const metadata = await readMetadataFullUrl(url, { timeoutMs: 15_000 });
+      setResults((current) => ({
+        ...current,
+        [resultKey]: formatMetadata(metadata),
+      }));
+    } catch (error) {
+      setResults((current) => ({
+        ...current,
+        [resultKey]: error instanceof Error ? error.message : String(error),
+      }));
+    } finally {
+      setLoading(null);
+    }
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.heading}>TagLib sample reader</Text>
+      <Text style={styles.sectionHeading}>Remote URL samples</Text>
+      {remoteSamples.map((sample) => {
+        const resultKey = `remote:${sample.url}`;
+        return (
+          <View key={sample.url} style={styles.sample}>
+            <Text>{sample.label}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading !== null}
+              onPress={() => runRemoteTest(sample.url)}
+              style={styles.button}
+            >
+              <Text style={styles.buttonText}>Read remote metadata</Text>
+              {loading === resultKey ? (
+                <ActivityIndicator color="#fff" />
+              ) : null}
+            </Pressable>
+            {results[resultKey] ? (
+              <Text selectable style={styles.result}>
+                {results[resultKey]}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
       {samples.map((sample) => (
         <View key={sample.path} style={styles.sample}>
           <Text style={styles.sectionHeading}>{sample.label}</Text>

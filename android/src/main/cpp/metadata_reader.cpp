@@ -14,6 +14,7 @@
 #include <riff/wav/wavproperties.h>
 #include <tag.h>
 #include <tbytevector.h>
+#include <tiostream.h>
 #include <tpropertymap.h>
 #include <tvariant.h>
 
@@ -116,10 +117,13 @@ std::string picturesJson(const TagLib::FileRef &file)
   return result;
 }
 
-std::string readMetadataJsonInternal(const std::string &path, bool full, bool skipCovers)
+std::string buildMetadataJson(
+  const TagLib::FileRef &file,
+  const std::string &ext,
+  long long size,
+  bool full,
+  bool skipCovers)
 {
-  TagLib::FileRef file(path.c_str(), true, TagLib::AudioProperties::Fast);
-  if(file.isNull()) return {};
   const auto properties = file.properties();
   const TagLib::Tag *basicTag = file.tag();
 
@@ -146,11 +150,6 @@ std::string readMetadataJsonInternal(const std::string &path, bool full, bool sk
   if(track.empty() && basicTag != nullptr && basicTag->track() > 0)
     track = std::to_string(basicTag->track());
   const std::string disc = firstPropertyValue(properties, "DISCNUMBER");
-  const std::string ext = musicmetadata::extensionFromPath(path);
-  struct stat fileInfo {};
-  const long long size = stat(path.c_str(), &fileInfo) == 0
-    ? static_cast<long long>(fileInfo.st_size)
-    : 0;
 
   std::string result;
   result.reserve(512);
@@ -248,7 +247,30 @@ namespace musicmetadata {
 
 std::string readMetadataJson(const std::string &path, bool full, bool skipCovers)
 {
-  return readMetadataJsonInternal(path, full, skipCovers);
+  TagLib::FileRef file(path.c_str(), true, TagLib::AudioProperties::Fast);
+  if(file.isNull()) return {};
+  struct stat fileInfo {};
+  const long long size = stat(path.c_str(), &fileInfo) == 0
+    ? static_cast<long long>(fileInfo.st_size)
+    : 0;
+  return buildMetadataJson(file, extensionFromPath(path), size, full, skipCovers);
+}
+
+std::string readMetadataJson(
+  TagLib::IOStream *stream,
+  const std::string &extension,
+  bool full,
+  bool skipCovers)
+{
+  if(stream == nullptr) return {};
+  TagLib::FileRef file(stream, true, TagLib::AudioProperties::Fast);
+  if(file.isNull()) return {};
+  return buildMetadataJson(
+    file,
+    extension,
+    static_cast<long long>(stream->length()),
+    full,
+    skipCovers);
 }
 
 std::string readPictureJson(const std::string &path)

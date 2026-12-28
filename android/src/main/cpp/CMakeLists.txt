@@ -21,7 +21,8 @@ add_library(musicmetadata SHARED
   metadata_reader.cpp
   metadata_utils.cpp
   metadata_writer.cpp
-  music_metadata_jni.cpp)
+  music_metadata_jni.cpp
+  remote_io_stream.cpp)
 target_compile_features(musicmetadata PRIVATE cxx_std_17)
 target_compile_options(tag PRIVATE -ffunction-sections -fdata-sections)
 target_compile_options(musicmetadata PRIVATE -ffunction-sections -fdata-sections)

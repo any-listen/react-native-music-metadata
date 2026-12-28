@@ -44,6 +44,29 @@ internal fun extensionFromMimeType(mimeType: String?): String? {
   }
 }
 
+internal fun audioExtensionFromMimeType(mimeType: String?): String? {
+  extensionFromMimeType(mimeType)?.let { return it }
+  return try {
+    val normalized = mimeType?.substringBefore(';')?.trim()?.lowercase() ?: return null
+    if (normalized.isEmpty()) return null
+    MimeTypeMap.getSingleton().getExtensionFromMimeType(normalized)
+      ?.lowercase()
+      ?.takeIf { it in AUDIO_EXTENSIONS }
+  } catch (_: Exception) {
+    null
+  }
+}
+
+internal fun extensionFromUrl(url: String): String? {
+  val path = try {
+    Uri.parse(url).path
+  } catch (_: Exception) {
+    null
+  } ?: return null
+  val extension = path.substringAfterLast('.', "").lowercase()
+  return extension.takeIf { it.isNotEmpty() && it in AUDIO_EXTENSIONS }
+}
+
 internal fun extensionFromDocumentUri(resolver: ContentResolver, uri: Uri): String? {
   val displayName = try {
     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -60,14 +83,7 @@ internal fun extensionFromDocumentUri(resolver: ContentResolver, uri: Uri): Stri
   } catch (_: Exception) {
     null
   }
-  return extensionFromMimeType(mimeType)
-    ?: try {
-      MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-        ?.lowercase()
-        ?.takeIf { it in AUDIO_EXTENSIONS }
-    } catch (_: Exception) {
-      null
-    }
+  return audioExtensionFromMimeType(mimeType)
 }
 
 internal fun pathToFile(path: String): File {
@@ -139,7 +155,13 @@ internal fun detectAudioExtension(file: File): String? {
   return detectAudioExtension(if (count == header.size) header else header.copyOf(count))
 }
 
+private val ASF_HEADER_GUID = byteArrayOf(
+  0x30, 0x26, 0xB2.toByte(), 0x75, 0x8E.toByte(), 0x66, 0xCF.toByte(), 0x11,
+  0xA6.toByte(), 0xD9.toByte(), 0x00, 0xAA.toByte(), 0x00, 0x62, 0xCE.toByte(), 0x6C,
+)
+
 internal fun detectAudioExtension(bytes: ByteArray): String? = when {
+  bytes.startsWith(ASF_HEADER_GUID) -> "wma"
   bytes.matchesAscii(0, "fLaC") -> "flac"
   bytes.matchesAscii(0, "OggS") -> "ogg"
   bytes.matchesAscii(0, "RIFF") && bytes.matchesAscii(8, "WAVE") -> "wav"
@@ -151,11 +173,20 @@ internal fun detectAudioExtension(bytes: ByteArray): String? = when {
       (bytes[1].toInt() and 0xe0) == 0xe0) -> "mp3"
   bytes.matchesAscii(4, "ftyp") -> "m4a"
   bytes.matchesAscii(0, "MAC ") -> "ape"
+  bytes.matchesAscii(0, "MPCK") || bytes.matchesAscii(0, "MP+") -> "mpc"
   bytes.matchesAscii(0, "wvpk") -> "wv"
   bytes.matchesAscii(0, "TTA1") -> "tta"
   bytes.matchesAscii(0, "DSD ") -> "dsf"
   bytes.matchesAscii(0, "FRM8") -> "dff"
   else -> null
+}
+
+private fun ByteArray.startsWith(prefix: ByteArray): Boolean {
+  if (size < prefix.size) return false
+  for (index in prefix.indices) {
+    if (this[index] != prefix[index]) return false
+  }
+  return true
 }
 
 private fun ByteArray.matchesAscii(offset: Int, value: String): Boolean {

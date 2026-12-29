@@ -188,7 +188,7 @@ class MusicMetadataModule(reactContext: ReactApplicationContext) :
     executeRead(promise) {
       val sidecar = if (isReadFile) findSidecar(filePath, listOf("lrc")) else null
       if (sidecar != null) {
-        sidecar.readText(Charsets.UTF_8)
+        CharsetCodec.decode(sidecar)
       } else {
         fileAccess.withInputFile(filePath) { nativeReadLyric(it.absolutePath) }.orEmpty()
       }
